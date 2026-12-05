@@ -82,6 +82,19 @@
    sudo apt-get install python3-gi gir1.2-appindicator3-0.1
    ```
    Also ensure you have a system tray that supports AppIndicator (in GNOME Shell, you may need the AppIndicator extension).
+5. **(Linux Wayland, e.g. Ubuntu 26.04+)** GNOME no longer offers an X11 session, so X11-based
+   hotkeys (`pynput`) and `xdotool` cannot see or type into native Wayland windows. Handsfree then
+   uses its **evdev backend** (`HF_INPUT_BACKEND=auto`, the default): it reads keys from
+   `/dev/input/event*` and types through a `/dev/uinput` virtual keyboard. Grant the logged-in user
+   access to those devices once:
+   ```bash
+   sudo cp contrib/70-handsfree-input.rules /etc/udev/rules.d/
+   sudo udevadm control --reload
+   sudo udevadm trigger --subsystem-match=input --subsystem-match=misc
+   ```
+   No re-login is needed. Alternative: `sudo usermod -aG input $USER` and log in again.
+   Typing assumes the `pl` or `us` keyboard layout; any other character is entered with
+   GTK/IBus Unicode input (Ctrl+Shift+U).
 
 ---
 

@@ -1,0 +1,13 @@
+# Handsfree: give the user of the active local session access to keyboards
+# (read global hotkeys) and /dev/uinput (type text) on Wayland.
+# Must sort before 73-seat-late.rules, which applies the "uaccess" tag.
+#
+# Install:
+#   sudo cp contrib/70-handsfree-input.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload
+#   sudo udevadm trigger --subsystem-match=input --subsystem-match=misc
+#
+# Security note: any program running as the logged-in user can then read
+# keystrokes from these keyboards (same as membership in the 'input' group).
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_KEYBOARD}=="1", TAG+="uaccess"
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

@@ -25,6 +25,9 @@ def load_config():
         "WHISPER_CLI_COMMAND": os.getenv("WHISPER_CLI_COMMAND", "whisper"),
         "WHISPER_CLI_ARGS": os.getenv("WHISPER_CLI_ARGS", ""),
 
+        # Keyboard backend: auto (evdev on Wayland, x11 otherwise), evdev, x11.
+        "HF_INPUT_BACKEND": os.getenv("HF_INPUT_BACKEND", "auto"),
+
         "KEYBOARD_SHORTCUT": os.getenv("KEYBOARD_SHORTCUT", "ctrl+alt+f5"),
 
         # Double-tap mode: if DOUBLE_PRESS_WINDOW_MS > 0, the app listens for

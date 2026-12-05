@@ -6,11 +6,46 @@ import time
 import re
 
 from .config import load_config
-from .hotkey import GlobalHotkeyListener, DoubleTapListener, parse_single_key
 from .recorder import Recorder
 from .transcriber import transcribe_audio
 from . import utils
 from .gui import HandsfreeGUI
+
+logger = logging.getLogger("handsfree")
+
+
+def _create_evdev_listener(config, on_activate):
+    from .evdev_input import ComboDetector, DoubleTapDetector, EvdevKeyListener, parse_combo, parse_key_name
+
+    if config["DOUBLE_PRESS_WINDOW_MS"] > 0:
+        detector = DoubleTapDetector(
+            parse_key_name(config["DOUBLE_PRESS_KEY"]),
+            config["DOUBLE_PRESS_WINDOW_MS"] / 1000.0,
+        )
+        description = f"double-tap {config['DOUBLE_PRESS_KEY']} within {config['DOUBLE_PRESS_WINDOW_MS']} ms"
+    else:
+        detector = ComboDetector(parse_combo(config["KEYBOARD_SHORTCUT"]))
+        description = f"keyboard shortcut {config['KEYBOARD_SHORTCUT']}"
+    logger.info("Trigger: %s.", description)
+    return EvdevKeyListener(detector, on_activate, description)
+
+
+def _create_x11_listener(config, on_activate):
+    from .hotkey import GlobalHotkeyListener, DoubleTapListener, parse_single_key
+
+    if config["DOUBLE_PRESS_WINDOW_MS"] > 0:
+        logger.info(
+            "Trigger: double-tap %s within %d ms.",
+            config["DOUBLE_PRESS_KEY"], config["DOUBLE_PRESS_WINDOW_MS"],
+        )
+        return DoubleTapListener(
+            on_activate=on_activate,
+            key=parse_single_key(config["DOUBLE_PRESS_KEY"]),
+            window_ms=config["DOUBLE_PRESS_WINDOW_MS"],
+        )
+    logger.info("Trigger: keyboard shortcut %s.", config["KEYBOARD_SHORTCUT"])
+    return GlobalHotkeyListener(shortcut=config["KEYBOARD_SHORTCUT"], on_activate=on_activate)
+
 
 def main():
     # 1. Load config from .env
@@ -21,8 +56,14 @@ def main():
         level=config["LOG_LEVEL"],
         format="%(asctime)s:%(levelname)s:%(name)s:%(message)s"
     )
-    logger = logging.getLogger("handsfree")
     logger.info("Starting handsfree application...")
+
+    input_backend = utils.resolve_input_backend(config["HF_INPUT_BACKEND"])
+    logger.info("Input backend: %s (HF_INPUT_BACKEND=%s).", input_backend, config["HF_INPUT_BACKEND"])
+    if input_backend == "evdev":
+        from . import evdev_input
+        evdev_input.check_keyboard_access()
+    typer = utils.create_typer(input_backend)
 
     # 3. Initialize Recorder
     recorder = Recorder(max_seconds=config["MAX_RECORD_SECONDS"])
@@ -79,7 +120,7 @@ def main():
                         time.sleep(delay)
 
                     # 4. Type the text
-                    utils.type_text(transcription)
+                    utils.type_text(typer, transcription)
 
                 except Exception as e:
                     # If something goes wrong, log it
@@ -94,22 +135,10 @@ def main():
 
     # 6. Start the input listener in a thread (double-tap if configured,
     #    otherwise the legacy KEYBOARD_SHORTCUT combo).
-    if config["DOUBLE_PRESS_WINDOW_MS"] > 0:
-        listener = DoubleTapListener(
-            on_activate=on_hotkey_triggered,
-            key=parse_single_key(config["DOUBLE_PRESS_KEY"]),
-            window_ms=config["DOUBLE_PRESS_WINDOW_MS"],
-        )
-        logger.info(
-            "Trigger: double-tap %s within %d ms.",
-            config["DOUBLE_PRESS_KEY"], config["DOUBLE_PRESS_WINDOW_MS"],
-        )
+    if input_backend == "evdev":
+        listener = _create_evdev_listener(config, on_hotkey_triggered)
     else:
-        listener = GlobalHotkeyListener(
-            shortcut=config["KEYBOARD_SHORTCUT"],
-            on_activate=on_hotkey_triggered,
-        )
-        logger.info("Trigger: keyboard shortcut %s.", config["KEYBOARD_SHORTCUT"])
+        listener = _create_x11_listener(config, on_hotkey_triggered)
     hotkey_thread = threading.Thread(target=listener.start, daemon=True)
     hotkey_thread.start()
 
@@ -120,6 +149,7 @@ def main():
             recorder.stop_recording()
         recorder.terminate()
         listener.stop()
+        typer.close()
         gui.close()
         sys.exit(0)
 
