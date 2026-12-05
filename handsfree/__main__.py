@@ -8,6 +8,7 @@ import re
 from .config import load_config
 from .recorder import Recorder
 from .transcriber import transcribe_audio
+from .transcript_log import TranscriptLog, wav_duration_seconds
 from . import utils
 from .gui import HandsfreeGUI
 
@@ -65,6 +66,11 @@ def main():
         evdev_input.check_keyboard_access()
     typer = utils.create_typer(input_backend)
 
+    transcript_log = None
+    if config["HF_TRANSCRIPT_LOG_ENABLED"]:
+        transcript_log = TranscriptLog(config["HF_TRANSCRIPT_LOG_PATH"])
+        logger.info("Transcriptions are appended to %s.", transcript_log.path)
+
     # 3. Initialize Recorder
     recorder = Recorder(max_seconds=config["MAX_RECORD_SECONDS"])
     recorder.save_recordings = config["SAVE_RECORDINGS"]
@@ -95,6 +101,7 @@ def main():
             def worker():
                 try:
                     # 1. Call transcriber
+                    started = time.monotonic()
                     transcription = transcribe_audio(
                         audio_data,
                         whisper_url=config["WHISPER_URL"],
@@ -106,12 +113,32 @@ def main():
                         cli_args=config["WHISPER_CLI_ARGS"]
                     )
 
+                    transcribe_ms = int((time.monotonic() - started) * 1000)
+                    raw_text = transcription
+
                     # 2. Post-process the text
                     transcription = transcription.strip()
                     if config["REPLACE_ALL_WHITESPACE_WITH_SPACE"]:
                         transcription = re.sub(r"\s+", " ", transcription)
 
                     logger.debug(f"Final transcription after transformations: '{transcription}'")
+
+                    # 2b. Keep a JSONL record for later analysis (before typing,
+                    #     so it is saved even if typing fails).
+                    if transcript_log is not None and transcription:
+                        try:
+                            transcript_log.append(
+                                text=transcription,
+                                raw_text=raw_text,
+                                language=config["WHISPER_LANGUAGE"],
+                                model=config["WHISPER_MODEL"],
+                                mode=config["WHISPER_MODE"],
+                                audio_duration_s=wav_duration_seconds(audio_data),
+                                transcribe_ms=transcribe_ms,
+                            )
+                        except OSError as e:
+                            # Fallback: losing one log record must not block typing.
+                            logger.error("Cannot write transcript log: %s: %s", type(e).__name__, e)
 
                     # 3. Optional delay
                     delay = config["TYPE_START_DELAY"]

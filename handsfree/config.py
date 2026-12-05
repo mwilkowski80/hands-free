@@ -28,6 +28,10 @@ def load_config():
         # Keyboard backend: auto (evdev on Wayland, x11 otherwise), evdev, x11.
         "HF_INPUT_BACKEND": os.getenv("HF_INPUT_BACKEND", "auto"),
 
+        # JSON Lines log of every transcription (for later LLM analysis).
+        "HF_TRANSCRIPT_LOG_ENABLED": os.getenv("HF_TRANSCRIPT_LOG_ENABLED", "true").lower() == "true",
+        "HF_TRANSCRIPT_LOG_PATH": os.getenv("HF_TRANSCRIPT_LOG_PATH", "data/transcripts.jsonl"),
+
         "KEYBOARD_SHORTCUT": os.getenv("KEYBOARD_SHORTCUT", "ctrl+alt+f5"),
 
         # Double-tap mode: if DOUBLE_PRESS_WINDOW_MS > 0, the app listens for
